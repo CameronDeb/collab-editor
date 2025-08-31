@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Livedown | Real-Time Collaborative Markdown Editor</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/4.2.12/marked.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .markdown-editor {
+            font-family: 'Fira Code', monospace;
+        }
+        /* Style for the rendered markdown output */
+        .markdown-preview h1, .markdown-preview h2, .markdown-preview h3 {
+            border-bottom: 1px solid #e2e8f0;
+            padding-bottom: 0.3em;
+            margin-top: 1.5em;
+            margin-bottom: 1em;
+        }
+        .markdown-preview h1 { font-size: 2.25em; font-weight: 700; }
+        .markdown-preview h2 { font-size: 1.75em; font-weight: 600; }
+        .markdown-preview h3 { font-size: 1.5em; font-weight: 500; }
+        .markdown-preview p { margin-bottom: 1em; line-height: 1.6; }
+        .markdown-preview a { color: #3b82f6; text-decoration: none; }
+        .markdown-preview a:hover { text-decoration: underline; }
+        .markdown-preview code {
+            background-color: #f1f5f9;
+            padding: 0.2em 0.4em;
+            margin: 0;
+            font-size: 85%;
+            border-radius: 6px;
+            font-family: 'Fira Code', monospace;
+        }
+        .markdown-preview pre {
+            background-color: #1e293b;
+            color: #e2e8f0;
+            padding: 1em;
+            border-radius: 8px;
+            overflow-x: auto;
+        }
+        .markdown-preview pre code {
+            background-color: transparent;
+            padding: 0;
+        }
+        .markdown-preview blockquote {
+            border-left: 0.25em solid #d1d5db;
+            padding-left: 1em;
+            color: #6b7280;
+            margin-left: 0;
+        }
+        .markdown-preview ul, .markdown-preview ol {
+            padding-left: 2em;
+            margin-bottom: 1em;
+        }
+        .markdown-preview li > p {
+            margin-bottom: 0.2em;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white h-full overflow-hidden">
+
+    <div id="app" class="flex flex-col h-full">
+        <!-- Header -->
+        <header class="bg-gray-800 border-b border-gray-700 px-4 py-3 flex items-center justify-between flex-shrink-0 z-10">
+            <div class="flex items-center space-x-3">
+                <svg class="h-8 w-8 text-blue-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
+                </svg>
+                <h1 class="text-xl font-bold text-gray-100">Livedown</h1>
+            </div>
+            <div class="flex items-center space-x-4">
+                <span id="status-indicator" class="h-3 w-3 rounded-full bg-red-500 animate-pulse" title="Connecting..."></span>
+                <div class="text-sm text-gray-400">
+                    Your User ID: <span id="userId" class="font-mono bg-gray-700 px-2 py-1 rounded">...</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="flex-grow grid md:grid-cols-2 gap-4 p-4 overflow-hidden">
+            <!-- Markdown Input -->
+            <div class="flex flex-col h-full">
+                <h2 class="text-lg font-semibold mb-2 text-gray-300">Markdown</h2>
+                <div class="bg-gray-800 rounded-lg shadow-inner flex-grow h-full">
+                    <textarea id="markdown-input" class="markdown-editor w-full h-full p-4 bg-transparent text-gray-200 resize-none focus:outline-none rounded-lg leading-relaxed tracking-wide" placeholder="Type your Markdown here..."></textarea>
+                </div>
+            </div>
+            <!-- HTML Output -->
+            <div class="flex flex-col h-full">
+                <h2 class="text-lg font-semibold mb-2 text-gray-300">Preview</h2>
+                <div id="html-output" class="markdown-preview bg-white text-gray-800 rounded-lg shadow-inner p-6 overflow-y-auto h-full">
+                    <!-- Rendered HTML will appear here -->
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script type="module">
+        // These are special variables provided by the execution environment.
+        // They are used to configure and authenticate with the Firebase backend.
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'live-markdown-editor';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {
+            // Fallback config for local development
+            apiKey: "YOUR_API_KEY",
+            authDomain: "YOUR_AUTH_DOMAIN",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_STORAGE_BUCKET",
+            messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+            appId: "YOUR_APP_ID"
+        };
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        // Firebase Imports
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Initialize Firebase services. It's like setting up the foundation of our app's backend.
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+        
+        // DOM element references
+        const markdownInput = document.getElementById('markdown-input');
+        const htmlOutput = document.getElementById('html-output');
+        const userIdDisplay = document.getElementById('userId');
+        const statusIndicator = document.getElementById('status-indicator');
+
+        // This variable will hold the function to stop our real-time listener later.
+        let unsubscribe; 
+
+        // State to prevent echo updates. When we send an update, Firestore sends it back.
+        // This flag helps us ignore the update we just sent.
+        let isLocalUpdate = false;
+
+        // The heart of the app: Handles authentication and sets up our real-time data sync.
+        onAuthStateChanged(auth, user => {
+            if (user) {
+                // User is signed in. Let's get to work.
+                userIdDisplay.textContent = user.uid;
+                setupRealtimeListener(user.uid);
+                updateStatus(true, 'Connected');
+            } else {
+                // No user? Let's sign them in anonymously.
+                // This gives us a unique ID for them without requiring a password.
+                const signInPromise = initialAuthToken 
+                    ? signInWithCustomToken(auth, initialAuthToken)
+                    : signInAnonymously(auth);
+
+                signInPromise.catch(error => {
+                    console.error("Authentication failed:", error);
+                    updateStatus(false, `Error: ${error.message}`);
+                });
+            }
+        });
+
+        // Sets up the listener to Firestore. This function is what makes the app "real-time".
+        function setupRealtimeListener(userId) {
+            // We're pointing to a specific document in our database.
+            // Think of it as a shared file on the cloud.
+            const docRef = doc(db, `artifacts/${appId}/public/data/markdown-docs`, "shared-doc");
+
+            // onSnapshot listens for any changes to that document.
+            unsubscribe = onSnapshot(docRef, (doc) => {
+                if (isLocalUpdate) {
+                    // We just updated this, so ignore the incoming change.
+                    isLocalUpdate = false;
+                    return;
+                }
+                
+                const data = doc.data();
+                if (data && data.content) {
+                    // Someone else made a change. Let's update our editor.
+                    const remoteContent = data.content;
+                    // Only update if the content is actually different, to avoid cursor jumps.
+                    if (markdownInput.value !== remoteContent) {
+                         markdownInput.value = remoteContent;
+                         renderMarkdown(remoteContent);
+                    }
+                }
+            }, (error) => {
+                console.error("Error with real-time listener:", error);
+                updateStatus(false, 'Connection error');
+            });
+        }
+        
+        // This function takes our Markdown text and converts it into HTML.
+        function renderMarkdown(markdown) {
+            htmlOutput.innerHTML = marked.parse(markdown);
+        }
+
+        // This function sends our local changes up to the cloud.
+        async function updateFirestore(content) {
+            isLocalUpdate = true; // Flag that we're making a change.
+            const docRef = doc(db, `artifacts/${appId}/public/data/markdown-docs`, "shared-doc");
+            try {
+                // setDoc with merge: true will create the document if it doesn't exist,
+                // or update it if it does. It's a safe way to write data.
+                await setDoc(docRef, { content: content }, { merge: true });
+            } catch (error) {
+                console.error("Error updating document: ", error);
+                updateStatus(false, 'Failed to save');
+                isLocalUpdate = false; // Reset flag on error
+            }
+        }
+        
+        let debounceTimer;
+        // Listen for typing in the textarea.
+        markdownInput.addEventListener('input', () => {
+            const content = markdownInput.value;
+            renderMarkdown(content);
+
+            // Debouncing: We wait a short moment after the user stops typing
+            // before we send the update. This prevents sending an update on every keystroke,
+            // which would be inefficient.
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                updateFirestore(content);
+            }, 300); // 300ms delay
+        });
+
+        // Visual feedback for connection status.
+        function updateStatus(isConnected, title) {
+            statusIndicator.title = title;
+            if (isConnected) {
+                statusIndicator.classList.remove('bg-red-500', 'animate-pulse');
+                statusIndicator.classList.add('bg-green-500');
+            } else {
+                statusIndicator.classList.remove('bg-green-500');
+                statusIndicator.classList.add('bg-red-500', 'animate-pulse');
+            }
+        }
+    </script>
+</body>
+</html>
